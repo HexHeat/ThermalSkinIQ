@@ -15,7 +15,10 @@
         syncBusy: false,
         syncFailed: false,
         pollTimer: null,
-        directoryOffset: 0,
+        companyOffsets: {},
+        companyExpanded: new Set(),
+        companies: [],
+        adminLoadId: 0,
         searchTimer: null,
         editorAcknowledged: '',
         printBusy: false,
@@ -641,37 +644,202 @@
         }
     }
 
+    async function companyAction(name, parameters, message) {
+        const user = state.user;
+        try {
+            const { error } = await rpc(name, parameters);
+            if (error) throw error;
+            if (state.user !== user || !state.isAdmin) return false;
+            await loadAdminDashboard();
+            return true;
+        } catch (error) {
+            if (state.user === user) showError('adminDashboardError', `${message}: ${error.message}`);
+            return false;
+        }
+    }
+
+    function makeCompanyUserRow(user, companyId, canManage, canAssign) {
+        const item = document.createElement('li');
+        const row = document.createElement('div');
+        row.className = 'support-row admin-directory-row';
+        const label = document.createElement('span');
+        label.className = 'admin-account-label';
+        label.textContent = `${user.email || '(No email)'} | Cell: ${user.cell || 'Not provided'}`;
+        row.append(label);
+        if (user.is_global_admin || user.is_company_admin) {
+            const badge = document.createElement('span');
+            badge.className = 'admin-badge';
+            badge.textContent = user.is_global_admin ? 'HexHeat admin' : 'Company admin';
+            row.append(badge);
+        }
+        if (canManage && companyId && !user.is_global_admin && user.user_id !== currentUserId) {
+            const action = user.is_company_admin ? 'Remove Company Admin' : 'Grant Company Admin';
+            addButton(row, action, () => {
+                if (!confirm(`${action} for ${user.email} in both apps?`)) return;
+                companyAction(user.is_company_admin ? 'company_revoke_admin' : 'company_grant_admin',
+                    { p_user_id: user.user_id }, `Could not ${action.toLowerCase()}`);
+            }, 'portal-button secondary');
+        }
+        if (canAssign) {
+            const select = document.createElement('select');
+            select.setAttribute('aria-label', `Company for ${user.email || 'user'}`);
+            const choices = [{ id: '', name: 'Unassigned' }, ...state.companies];
+            for (const company of choices) {
+                const option = document.createElement('option');
+                option.value = company.id;
+                option.textContent = company.name;
+                option.selected = company.id === (companyId || '');
+                select.append(option);
+            }
+            select.addEventListener('change', async () => {
+                const selected = select.value;
+                if (!confirm(`Move ${user.email} to ${choices.find(choice => choice.id === selected).name}? ` +
+                    'Their existing projects stay with their original company after the first assignment.')) {
+                    select.value = companyId || '';
+                    return;
+                }
+                select.disabled = true;
+                const success = await companyAction('company_assign_user',
+                    { p_user_id: user.user_id, p_company_id: selected || null }, 'Could not change company');
+                if (!success) {
+                    select.value = companyId || '';
+                    select.disabled = false;
+                }
+            });
+            row.append(select);
+            if (state.companies.length) {
+                addButton(row, 'Identify Layout Project', async () => {
+                    const projectId = prompt(`Layout project ID for ${user.email}:`);
+                    if (projectId === null) return;
+                    const companyName = prompt(`Original company name:\n${state.companies.map(c => c.name).join('\n')}`);
+                    if (companyName === null) return;
+                    const originalCompany = state.companies.find(c =>
+                        c.name.toLowerCase() === companyName.trim().toLowerCase());
+                    if (!projectId.trim() || !originalCompany) {
+                        showError('adminDashboardError', 'Enter a project ID and an existing company name.');
+                        return;
+                    }
+                    if (!confirm(`Identify Layout project ${projectId.trim()} as belonging to ${originalCompany.name}?`)) return;
+                    if (await companyAction('company_identify_layout_project', {
+                        p_user_id: user.user_id,
+                        p_project_id: projectId.trim(),
+                        p_company_id: originalCompany.id,
+                    }, 'Could not identify Layout project')) {
+                        alert('Project company recorded. The user can retry the copy.');
+                    }
+                }, 'portal-button secondary');
+            }
+            if (!user.is_global_admin && !user.is_company_admin) {
+                addButton(row, 'Grant HexHeat Admin', () => {
+                    if (!confirm(`Grant ${user.email} administrator access across all companies?`)) return;
+                    companyAction('support_grant_admin', { p_user_id: user.user_id },
+                        'Could not grant HexHeat admin access');
+                }, 'portal-button secondary');
+            }
+        }
+        item.append(row);
+        return item;
+    }
+
+    async function loadCompanySection(section, company, overview, search) {
+        const user = state.user;
+        const key = company.id || 'unassigned';
+        const offset = state.companyOffsets[key] || 0;
+        const { data, error } = await rpc('company_directory',
+            { p_search: search, p_company_id: company.id, p_offset: offset });
+        if (error) throw error;
+        if (state.user !== user || !state.isAdmin || !section.isConnected) return;
+        const body = section.querySelector('.company-members');
+        body.replaceChildren();
+        if (!data.users.length) body.textContent = 'No matching users.';
+        else {
+            const list = document.createElement('ul');
+            list.className = 'portal-list';
+            for (const user of data.users) {
+                list.append(makeCompanyUserRow(user, company.id, data.can_manage_admins, overview.can_assign_users));
+            }
+            body.append(list);
+        }
+        const controls = document.createElement('div');
+        controls.className = 'admin-pagination';
+        const previous = addButton(controls, 'Previous', () => {
+            state.companyOffsets[key] = Math.max(0, offset - 20);
+            loadCompanySection(section, company, overview, search).catch(error =>
+                showError('adminDashboardError', `Could not load company users: ${error.message}`));
+        }, 'portal-button secondary');
+        const next = addButton(controls, 'Next', () => {
+            state.companyOffsets[key] = offset + 20;
+            loadCompanySection(section, company, overview, search).catch(error =>
+                showError('adminDashboardError', `Could not load company users: ${error.message}`));
+        }, 'portal-button secondary');
+        previous.disabled = offset === 0;
+        next.disabled = data.users.length < 20;
+        controls.hidden = previous.disabled && next.disabled;
+        body.append(controls);
+    }
+
+    async function renderCompanies(overview, search, user, loadId) {
+        state.companies = overview.companies;
+        const root = byId('companyDirectory');
+        root.replaceChildren();
+        const companies = overview.is_global
+            ? [{ id: null, name: 'Unassigned' }, ...overview.companies] : overview.companies;
+        for (const company of companies) {
+            if (state.user !== user || !state.isAdmin || loadId !== state.adminLoadId) return;
+            const key = company.id || 'unassigned';
+            const section = document.createElement('details');
+            const heading = document.createElement('summary');
+            heading.textContent = company.name;
+            const body = document.createElement('div');
+            body.className = 'company-members';
+            section.append(heading, body);
+            section.open = state.companyExpanded.has(key) || !overview.is_global;
+            section.addEventListener('toggle', () => {
+                if (section.open) {
+                    state.companyExpanded.add(key);
+                    loadCompanySection(section, company, overview, byId('directorySearch').value.trim())
+                        .catch(error => showError('adminDashboardError', `Could not load company users: ${error.message}`));
+                } else state.companyExpanded.delete(key);
+            });
+            root.append(section);
+            if (section.open) await loadCompanySection(section, company, overview, search);
+        }
+    }
+
     async function loadAdminDashboard() {
+        const user = state.user;
+        const loadId = ++state.adminLoadId;
         showError('adminDashboardError', '');
         const search = byId('directorySearch').value.trim();
-        const [directoryResult, sessionsResult] = await Promise.all([
-            rpc('support_contact_directory', { p_search: search, p_offset: state.directoryOffset }),
+        const [overviewResult, sessionsResult] = await Promise.all([
+            rpc('company_overview'),
             rpc('install_support_list'),
         ]);
-        if (directoryResult.error) throw directoryResult.error;
+        if (overviewResult.error) throw overviewResult.error;
         if (sessionsResult.error) throw sessionsResult.error;
-        const directory = directoryResult.data;
-        state.canGrantAdmin = directory.can_grant_admin === true;
-        showError('supportCoverageStatus', directory.coverage_missing
-            ? 'Assign an on-call administrator and backup to complete coverage.' : '');
+        if (state.user !== user || !state.isAdmin || loadId !== state.adminLoadId) return;
+        const overview = overviewResult.data;
+        byId('globalAdminSection').hidden = !overview.is_global;
+        byId('createCompanyButton').hidden = !overview.can_assign_users;
         const admins = byId('adminDirectory');
-        const users = byId('userDirectory');
         admins.replaceChildren();
-        users.replaceChildren();
-        for (const user of directory.admins || []) admins.append(makeDirectoryRow(user, true));
-        for (const user of directory.users || []) users.append(makeDirectoryRow(user, false));
-        const adminsEmpty = byId('adminDirectoryEmpty');
-        adminsEmpty.textContent = search ? 'No matching administrators.' : 'No administrators yet.';
-        adminsEmpty.hidden = admins.children.length > 0;
-        const usersEmpty = byId('userDirectoryEmpty');
-        usersEmpty.textContent = state.directoryOffset > 0 ? 'No more users.'
-            : search ? 'No matching users.' : 'No regular users yet.';
-        usersEmpty.hidden = users.children.length > 0;
-        const previous = byId('previousUsersButton');
-        const next = byId('nextUsersButton');
-        previous.disabled = state.directoryOffset === 0;
-        next.disabled = users.children.length < 20;
-        byId('userPagination').hidden = previous.disabled && next.disabled;
+        if (overview.is_global) {
+            const { data: directory, error } = await rpc('support_contact_directory', { p_search: search, p_offset: 0 });
+            if (error) throw error;
+            if (state.user !== user || !state.isAdmin || loadId !== state.adminLoadId) return;
+            state.canGrantAdmin = directory.can_grant_admin === true;
+            showError('supportCoverageStatus', directory.coverage_missing
+                ? 'Assign an on-call administrator and backup to complete coverage.' : '');
+            for (const user of directory.admins || []) admins.append(makeDirectoryRow(user, true));
+            const empty = byId('adminDirectoryEmpty');
+            empty.textContent = search ? 'No matching administrators.' : 'No administrators yet.';
+            empty.hidden = admins.children.length > 0;
+        } else {
+            state.canGrantAdmin = false;
+            showError('supportCoverageStatus', '');
+        }
+        await renderCompanies(overview, search, user, loadId);
+        if (state.user !== user || !state.isAdmin || loadId !== state.adminLoadId) return;
         state.sessions = sessionsResult.data || [];
         renderHelpRequests();
     }
@@ -1136,26 +1304,13 @@
         await showProjects();
     };
 
-    window.changeUserPage = async direction => {
-        if (installDemo?.active) {
-            alert('Exit the guided demo before searching accounts.');
-            return;
-        }
-        state.directoryOffset = Math.max(0, state.directoryOffset + direction * 20);
-        try {
-            await loadAdminDashboard();
-        } catch (error) {
-            showError('adminDashboardError', `Could not load users: ${error.message}`);
-        }
-    };
-
     async function loadPortal(user) {
         state.user = user;
         state.demoCompleted = false;
         updateLiveHelpGate();
         currentUserId = user.id;
         byId('userEmailDisplay').textContent = `Logged in as: ${user.email || ''}`;
-        const { data: isAdmin, error } = await rpc('support_is_admin');
+        const { data: isAdmin, error } = await rpc('company_actor_is_admin');
         if (state.user !== user) return;
         if (error) throw error;
         state.isAdmin = isAdmin === true;
@@ -1261,6 +1416,12 @@
         state.support = null;
         state.isAdmin = false;
         state.isOwner = false;
+        state.adminLoadId++;
+        state.companyOffsets = {};
+        state.companyExpanded.clear();
+        state.companies = [];
+        byId('companyDirectory').replaceChildren();
+        byId('adminDirectory').replaceChildren();
         byId('installReport').replaceChildren();
         showError('installReportError', '');
         state.editorAcknowledged = '';
@@ -1316,11 +1477,20 @@
 
     byId('directorySearch').addEventListener('input', () => {
         clearTimeout(state.searchTimer);
-        state.directoryOffset = 0;
+        state.companyOffsets = {};
         state.searchTimer = setTimeout(() => {
             loadAdminDashboard().catch(error =>
                 showError('adminDashboardError', `Could not search users: ${error.message}`));
         }, 250);
+    });
+    byId('createCompanyButton').addEventListener('click', () => {
+        const name = prompt('Company name:');
+        if (name === null) return;
+        if (!name.trim()) {
+            showError('adminDashboardError', 'Enter a company name.');
+            return;
+        }
+        companyAction('company_create', { p_name: name.trim() }, 'Could not create company');
     });
     byId('loadInstallReport').addEventListener('click', loadInstallReport);
 

@@ -633,7 +633,7 @@
             <p id="supportCoverageStatus" role="status"></p>
             <section class="portal-panel admin-section">
                 <h2>Installation Reports</h2>
-                <p class="admin-muted">Aggregate results from active saved Install projects across all users. Archived projects and practice demos are excluded.</p>
+                <p class="admin-muted">Aggregate results from active saved Install projects available to your administrator role. Archived projects and practice demos are excluded.</p>
                 <button id="loadInstallReport" class="portal-button" type="button">Load / Refresh Report</button>
                 <p id="installReportError" class="sync-error" role="alert"></p>
                 <div id="installReport" aria-live="polite"></div>
@@ -642,19 +642,15 @@
                 <label for="directorySearch">Search accounts by email</label>
                 <input id="directorySearch" type="search" placeholder="Enter an email address">
             </div>
-            <section class="portal-panel admin-section">
+            <section id="globalAdminSection" class="portal-panel admin-section">
                 <h2>Administrators</h2>
                 <p id="adminDirectoryEmpty" class="admin-muted" hidden></p>
                 <ul id="adminDirectory" class="portal-list"></ul>
             </section>
             <section class="portal-panel admin-section">
-                <h2>Users</h2>
-                <p id="userDirectoryEmpty" class="admin-muted" hidden></p>
-                <ul id="userDirectory" class="portal-list"></ul>
-                <div id="userPagination" class="admin-pagination" hidden>
-                    <button id="previousUsersButton" class="portal-button secondary" onclick="changeUserPage(-1)" disabled>Previous</button>
-                    <button id="nextUsersButton" class="portal-button secondary" onclick="changeUserPage(1)" disabled>Next</button>
-                </div>
+                <h2>Users by company</h2>
+                <button id="createCompanyButton" class="portal-button secondary" type="button" hidden>Create Company</button>
+                <div id="companyDirectory"></div>
             </section>
             <section class="portal-panel admin-section">
                 <h2>Live Help Requests</h2>
