@@ -6,6 +6,10 @@
     <title>ThermalSkinIQ Discrete - Accelerating Design Forward</title>
     <script src="https://cdn.tailwindcss.com"></script>
     <script src="assets/brand-colors.js"></script>
+    <script type="importmap">
+    {"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/"}}
+    </script>
+    <style>#heater-viewer-controls[hidden] { display: none; }</style>
     <link rel="stylesheet" href="assets/brand.css">
 </head>
 <body class="font-sans text-gray-800 antialiased bg-gray-50 relative">
@@ -97,9 +101,22 @@
                 <h3 class="text-xl text-heatDark font-semibold uppercase tracking-wide">Revolutionizing Primary In-Floor Heating</h3>
             </div>
 
-            <div class="w-full flex justify-center mb-16 px-4">
-                <img src="Heater Cad Design.png" alt="ThermalSkinIQ CAD Design" class="w-full max-w-5xl h-auto rounded-xl shadow-lg border border-gray-200" onerror="this.outerHTML='<div class=\'w-full bg-white border-2 border-dashed border-gray-300 rounded-xl p-16 text-center shadow-sm\'><span class=\'text-deepHeatOrange-dark font-bold text-lg uppercase tracking-widest\'>[ Error: Image Not Found. Check if Heater Cad Design.png is saved in the same folder as this file. ]</span></div>'">
+            <div class="w-full max-w-5xl mx-auto mb-16">
+                <div id="heater-viewer" class="relative overflow-hidden rounded-xl shadow-lg border border-gray-200 bg-white" style="height: clamp(280px, 55vw, 560px);">
+                    <img id="heater-poster" src="Heater Cad Design.png" alt="ThermalSkinIQ heater CAD design" class="w-full h-full object-contain">
+                    <div id="heater-canvas" class="absolute inset-0" hidden></div>
+                </div>
+                <p id="heater-viewer-status" class="text-center text-gray-700 mt-3" role="status" aria-live="polite">The interactive 3D view requires JavaScript and a compatible browser.</p>
+                <div id="heater-viewer-controls" class="flex flex-wrap justify-center gap-2 mt-3" hidden>
+                    <button type="button" data-heater-action="left" class="px-4 py-2 border border-gray-400 rounded-lg bg-white text-hexBlue font-semibold">Rotate left</button>
+                    <button type="button" data-heater-action="right" class="px-4 py-2 border border-gray-400 rounded-lg bg-white text-hexBlue font-semibold">Rotate right</button>
+                    <button type="button" data-heater-action="in" class="px-4 py-2 border border-gray-400 rounded-lg bg-white text-hexBlue font-semibold">Zoom in</button>
+                    <button type="button" data-heater-action="out" class="px-4 py-2 border border-gray-400 rounded-lg bg-white text-hexBlue font-semibold">Zoom out</button>
+                    <button type="button" data-heater-action="reset" class="px-4 py-2 border border-gray-400 rounded-lg bg-white text-hexBlue font-semibold">Reset view</button>
+                </div>
+                <noscript><p class="text-center text-gray-700 mt-3">Enable JavaScript to explore the heater in 3D.</p></noscript>
             </div>
+            <script type="module" src="assets/heater-viewer.js"></script>
 
             <div class="grid grid-cols-1 md:grid-cols-2 gap-12 lg:gap-20">
                 <div class="space-y-6 text-gray-700 leading-relaxed">
